@@ -124,7 +124,7 @@ sudo umount /mnt/usb
 ### How configuration import works
 
 - **Accounts**: By default, `install-server` keeps system accounts (`UID`/`GID` below 1000) from the new image, merges regular users and groups (`UID`/`GID` 1000 and above) along with supplementary group memberships (such as `wheel`), and imports `root`'s password hash. Pass `--replace-accounts` to copy `/etc/passwd`, `shadow`, `group`, and `gshadow` verbatim instead.
-- **`/etc/fstab`**: Fresh UUID entries are written for `/` and `/boot/efi`, and all other mount entries (data disks, `/home`, NFS mounts, swap) are copied from the exported `fstab`. The original file is kept at `/etc/fstab.imported`.
+- **`/etc/fstab`**: Fresh UUID entries are written for `/` and `/boot/efi`, and all other mount entries (data disks, `/home`, NFS mounts, swap) are copied from the exported `fstab`, except an old `/boot`, which would hide the new kernel. Missing mount points are created. The original file is kept at `/etc/fstab.imported`.
 - **Other settings**: SSH host keys, `sshd_config`, `sudoers`, `hostname`, `hosts`, NetworkManager connections, timezone/locale, `/root/.ssh`, `/etc/cvmfs/default.local`, and any `--include` paths are restored automatically.
 
 ### Useful `install-server` options

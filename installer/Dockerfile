@@ -86,8 +86,7 @@ RUN systemctl enable sshd.service NetworkManager.service chronyd.service autofs.
 # Add a systemd generator that enables root auto-login on tty1 and prints an
 # installer welcome banner ONLY when booted with installer.live=1 on the kernel
 # command line. On the installed server this generator does nothing.
-RUN mkdir -p /usr/lib/systemd/system-generators && \
-    cat <<'EOF' > /usr/lib/systemd/system-generators/live-installer-generator
+COPY --chown=root:root --chmod=755 <<'EOF' /usr/lib/systemd/system-generators/live-installer-generator
 #!/bin/sh
 grep -qw 'installer.live=1' /proc/cmdline || exit 0
 normal_dir="${1:-/run/systemd/generator}"
@@ -109,7 +108,6 @@ cat <<'MOTD' > /run/motd.d/10-server-installer.conf
 
 MOTD
 EOF
-    chmod 755 /usr/lib/systemd/system-generators/live-installer-generator
 
 # Build both the target server initramfs and the live-boot installer initramfs.
 RUN set -euo pipefail; \

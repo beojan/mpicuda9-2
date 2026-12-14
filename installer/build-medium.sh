@@ -81,12 +81,12 @@ set timeout=5
 search --no-floppy --label --set=root ${fs_label}
 
 menuentry "Install Server (Live Installer)" {
-    linux /boot/vmlinuz root=live:LABEL=${fs_label} rd.live.image rd.live.dir=/LiveOS rd.live.squashimg=squashfs.img installer.live=1 quiet
+    linux /boot/vmlinuz root=live:LABEL=${fs_label} rd.live.image rd.live.dir=/LiveOS rd.live.squashimg=squashfs.img rd.live.overlay.overlayfs=1 installer.live=1 quiet
     initrd /boot/initramfs.img
 }
 
 menuentry "Install Server (Verbose / Debug)" {
-    linux /boot/vmlinuz root=live:LABEL=${fs_label} rd.live.image rd.live.dir=/LiveOS rd.live.squashimg=squashfs.img installer.live=1
+    linux /boot/vmlinuz root=live:LABEL=${fs_label} rd.live.image rd.live.dir=/LiveOS rd.live.squashimg=squashfs.img rd.live.overlay.overlayfs=1 installer.live=1
     initrd /boot/initramfs.img
 }
 EOF
@@ -175,7 +175,7 @@ case $format in
             -o "$out_iso" \
             -graft-points \
             "efiboot.img=$efi_img" \
-            "$medium_dir"
+            "/=$medium_dir"
         chown "${owner_uid}:${owner_gid}" "$out_iso"
         ;;
 

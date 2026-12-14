@@ -299,10 +299,11 @@ run_wizard() {
         local -a parts=() part_labels=()
         local pname psize pfstype plabel
         while read -r pname psize pfstype plabel; do
+            plabel=${plabel//\\x20/ }
             [[ -z $pname ]] && continue
             parts+=("/dev/${pname}")
             part_labels+=("/dev/${pname}  (${psize}, ${pfstype:-unformatted}${plabel:+, label=${plabel}})")
-        done < <(lsblk -ln -o NAME,SIZE,FSTYPE,LABEL,TYPE "$picked_disk" | awk '$NF == "part" { print $1, $2, $3, $4 }')
+        done < <(lsblk -lnr -o NAME,SIZE,TYPE,FSTYPE,LABEL "$picked_disk" | awk '$3 == "part" { print $1, $2, $4, $5 }')
 
         ((${#parts[@]} >= 2)) || die "${picked_disk} does not have at least two existing partitions."
         printf '\nPartitions on %s:\n' "$picked_disk"
@@ -463,7 +464,7 @@ cleanup() {
             umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true
         fi
     done
-    rm -rf -- "$work_dir"
+    rm -rf --one-file-system -- "$work_dir"
     exit "$rc"
 }
 trap cleanup EXIT HUP INT TERM
@@ -531,7 +532,16 @@ if [[ -d $efi_stage/EFI ]]; then
 fi
 
 # Remove installer-only artifacts from the installed root.
-rm -rf -- "$target_mnt/installer-boot"
+rm -rf -- "$target_mnt/installer-boot" "$target_mnt/.dockerenv"
+
+# `docker export` leaves the empty /etc/hosts and /etc/hostname that Docker
+# creates for every container. Replace them so the server resolves localhost and
+# picks its own hostname. An imported config bundle overwrites them later.
+if [[ ! -s $target_mnt/etc/hosts ]]; then
+    printf '127.0.0.1   localhost localhost.localdomain\n::1         localhost localhost.localdomain\n' \
+        > "$target_mnt/etc/hosts"
+fi
+[[ -s $target_mnt/etc/hostname ]] || rm -f -- "$target_mnt/etc/hostname"
 
 # 3. Prepare imported config directory if provided.
 import_root=
@@ -704,10 +714,19 @@ if [[ -n $import_root ]]; then
             printf '\n# Imported mount entries from previous installation:\n'
             awk '
                 /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
-                $2 == "/" || $2 == "/boot/efi" { next }
+                $2 == "/" || $2 == "/boot" || $2 == "/boot/efi" { next }
                 { print }
             ' "$import_root/etc/fstab"
         } >> "$target_mnt/etc/fstab"
+
+        # A missing mount point drops the first boot into emergency mode.
+        while read -r mount_point; do
+            [[ $mount_point == /* ]] && mkdir -p -- "$target_mnt$mount_point"
+        done < <(awk '
+            /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+            $2 == "/" || $2 == "/boot" || $2 == "/boot/efi" || $2 == "none" || $2 == "swap" { next }
+            { print $2 }
+        ' "$import_root/etc/fstab")
     fi
 
     # Copy remaining exported files (excluding accounts and fstab which we already merged).
@@ -807,10 +826,14 @@ if ((! skip_cuda)) && [[ -x $target_mnt/usr/local/sbin/install-cuda ]]; then
             rm -f -- "$target_mnt/etc/resolv.conf"
             cp -L -- /etc/resolv.conf "$target_mnt/etc/resolv.conf"
         fi
-        chroot "$target_mnt" /usr/local/sbin/install-cuda \
+        # The disk is already written, so a network failure here must not stop
+        # the bootloader from being installed.
+        if ! chroot "$target_mnt" /usr/local/sbin/install-cuda \
             --cuda-version "$cuda_version" \
             --nvidia-driver "$nvidia_driver" \
-            --kver "$kver"
+            --kver "$kver"; then
+            printf 'warning: CUDA/NVIDIA installation failed. Run "install-cuda" on the booted server once it has network access.\n' >&2
+        fi
         if [[ -n $saved_resolv ]]; then
             rm -f -- "$target_mnt/etc/resolv.conf"
             mv -f -- "$saved_resolv" "$target_mnt/etc/resolv.conf"
@@ -888,7 +911,7 @@ if [[ -d /sys/firmware/efi/efivars ]] && command -v efibootmgr >/dev/null 2>&1; 
 fi
 
 # Install legacy BIOS GRUB2 when partitioning a whole disk.
-if [[ -n $target_disk ]] && chroot "$target_mnt" command -v grub2-install >/dev/null 2>&1; then
+if [[ -n $target_disk && -x $target_mnt/usr/sbin/grub2-install ]]; then
     chroot "$target_mnt" grub2-install --target=i386-pc --recheck "$target_disk" >/dev/null 2>&1 || true
 fi
 
